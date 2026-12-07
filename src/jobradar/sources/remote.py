@@ -1,7 +1,11 @@
-"""Remote-job boards with free public APIs: Himalayas, RemoteOK, Jobicy. Their terms ask for credit - every job
-links back to the board's own page. Only roles open to you (profile locations.remote_open_to) survive the location filter."""
+"""Remote-job boards with free public APIs or feeds: Himalayas, RemoteOK, Jobicy, We Work Remotely. Their terms ask
+for credit - every job links back to the board's own page. Only roles open to you (profile locations.remote_open_to)
+survive the location filter."""
 
 from __future__ import annotations
+
+import xml.etree.ElementTree as ET
+from email.utils import parsedate_to_datetime
 
 from ..models import Job
 from ..salary import to_lpa
@@ -68,6 +72,38 @@ def parse_jobicy(rows: list) -> list[Job]:
     return jobs
 
 
+def _rfc822_date(value: str | None) -> str | None:
+    try:
+        return parsedate_to_datetime(value).date().isoformat() if value else None
+    except (TypeError, ValueError):
+        return None
+
+
+def parse_wwr(xml_text: str) -> list[Job]:
+    """We Work Remotely category RSS feed. Item titles read "Company: Role"; <region> says who can apply."""
+    jobs = []
+    for item in ET.fromstring(xml_text).iter("item"):
+        text = {child.tag: (child.text or "").strip() for child in item}
+        company, sep, title = text.get("title", "").partition(": ")
+        if not sep:
+            company, title = "", company
+        url = text.get("link") or text.get("guid") or ""
+        if not title or not url:
+            continue
+        region = text.get("region") or text.get("country") or ""
+        jobs.append(Job(
+            source="remote", board="weworkremotely", company=company, native_id=text.get("guid") or url,
+            title=title, url=url, remote=True, location=f"Remote ({region or 'anywhere'})",
+            posted_at=_rfc822_date(text.get("pubDate")), description=html_to_text(text.get("description")),
+            employment_type=text.get("type") or "",
+        ))
+    return jobs
+
+
+_WWR_FEEDS = ("remote-back-end-programming-jobs", "remote-front-end-programming-jobs",
+              "remote-full-stack-programming-jobs")
+
+
 async def fetch(http, target) -> list[Job]:
     board = target.board
     if board == "himalayas":
@@ -86,6 +122,15 @@ async def fetch(http, target) -> list[Job]:
         data = await http.get_json("https://jobicy.com/api/v2/remote-jobs", robots=True,
                                    params={"count": 50, "industry": "dev", **_jobicy_geo(target.opts)})
         return parse_jobicy(data.get("jobs"))
+    if board == "weworkremotely":
+        jobs = []
+        for feed in target.opts.get("feeds") or _WWR_FEEDS:
+            r = await http.get_page(f"https://weworkremotely.com/categories/{feed}.rss", robots=True,
+                                    accept="application/rss+xml, application/xml")
+            if r.status_code != 200:
+                raise ValueError(f"We Work Remotely feed {feed}: HTTP {r.status_code}")
+            jobs += parse_wwr(r.text)
+        return jobs
     raise ValueError(f"unknown remote board {board}")
 
 

@@ -126,6 +126,16 @@ def test_remote_boards_and_location_rule(profile):
     j = remote.parse_jobicy([{"id": 7, "jobTitle": "AI Engineer", "companyName": "D", "jobGeo": "China",
                               "jobLevel": "Senior", "jobType": ["Full-Time"], "url": "https://j/7"}])
     assert not rules.location_ok(j[0]) and j[0].level_hint == "mid_senior_level"
+    w = remote.parse_wwr("""<rss><channel>
+      <item><title>Acme: Backend Engineer</title><region>Anywhere in the World</region><type>Full-Time</type>
+        <link>https://weworkremotely.com/remote-jobs/acme-backend</link><guid>https://weworkremotely.com/remote-jobs/acme-backend</guid>
+        <pubDate>Mon, 30 Nov 2026 10:00:00 +0000</pubDate><description>&lt;p&gt;Python &amp;amp; Go&lt;/p&gt;</description></item>
+      <item><title>Beta: Frontend Developer</title><region>USA Only</region>
+        <link>https://weworkremotely.com/remote-jobs/beta-frontend</link></item>
+    </channel></rss>""")
+    assert [(x.company, x.title) for x in w] == [("Acme", "Backend Engineer"), ("Beta", "Frontend Developer")]
+    assert w[0].posted_at == "2026-11-30" and "Python & Go" in w[0].description
+    assert [rules.location_ok(x) for x in w] == [True, False]
 
 
 def test_oracle_country_facet_and_requisitions():
