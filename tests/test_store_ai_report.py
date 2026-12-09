@@ -257,3 +257,16 @@ def test_postings_that_steer_the_ai_are_capped_and_kept_out_of_the_digest(tmp_pa
     assert honest["ai"]["fit"] == 100 and honest["ai"]["verdict"] == "apply"
     picked = notify.pick(store, {"min_score": 0, "top_n": 10})
     assert evil not in picked and honest in picked
+
+
+def test_digest_stretch_section_and_newest_first(tmp_path, make_job):
+    store = Store(tmp_path / "j.json")
+    old = store.add(make_job(native_id="old", posted_at="2026-11-01"), rule_score=90, signals=[], min_years=None)
+    new = store.add(make_job(native_id="new", posted_at="2026-12-01"), rule_score=60, signals=[], min_years=None)
+    rich = store.add(make_job(native_id="rich", salary=[40.0, 60.0]), rule_score=70, signals=[], min_years=None)
+    cfg = {"min_score": 55, "top_n": 5, "stretch_lpa": 10, "stretch_n": 3}
+    main, stretch = notify.pick(store, cfg), notify.pick_stretch(store, cfg)
+    assert rich not in main and stretch == [rich]
+    _, plain, _ = notify.build_digest(main, store, 3, stretch)
+    assert plain.index(f"#{new['id']} ") < plain.index(f"#{old['id']} ") < plain.index("stretch picks") < plain.index(f"#{rich['id']} ")
+    assert notify.pick_stretch(store, {"min_score": 55}) == []   # off by default

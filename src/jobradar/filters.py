@@ -244,11 +244,12 @@ class Rules:
         # scraped listings often only know the location after the job page is read (checked again in postfilter)
         if not (job.needs_detail and not job.location) and not self.location_ok(job):
             return "location"
-        if any(rx.search(title) for rx in self.exclude):
+        late_title = job.needs_detail and job.detail.get("title_from_page")  # checked in postfilter, on the real title
+        if not late_title and any(rx.search(title) for rx in self.exclude):
             return "title-excluded"
         if reason := self.kind_reason(job):
             return reason
-        if not self._title_targeted(title, is_internship(title, job.employment_type)):
+        if not late_title and not self._title_targeted(title, is_internship(title, job.employment_type)):
             return "title-not-target"
         if reason := self.salary_reason(job, final=False):
             return reason

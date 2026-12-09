@@ -137,6 +137,9 @@ resume:
 notify:
   top_n: 15                       # jobs per digest
   min_score: 55                   # only send jobs at or above this score (AI fit if scored, else rule score)
+  stretch_lpa: 0                   # jobs whose listed pay STARTS above this (LPA) go in a separate "high-paying stretch
+                                  # picks" section instead of the main list. 0 = off (mixed in)
+  stretch_n: 3                    # at most this many stretch picks per digest
   telegram: true                  # needs TELEGRAM_BOT_TOKEN + TELEGRAM_CHAT_ID
   email: true                     # needs SMTP_USER + SMTP_PASSWORD (+ EMAIL_TO, else it goes to SMTP_USER)
   attach_spreadsheet: true        # attach data/jobs.xlsx (every tracked job) to the email and send it on Telegram

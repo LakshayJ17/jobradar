@@ -209,6 +209,15 @@ scrape:
     title_from_url: '^/jobs/([^/]+)/'
     salary_label: 'salary_text\\?"\s*:\s*\\?"'   # page data; "[Salary Hidden]" (employer's choice) stays unknown
     max_details: 40
+  # Government / PSU jobs (IndGovtJobs, schema.org JobPosting with deadlines). Its category pages sit under /search,
+  # which robots.txt disallows, so the home page's latest posts are read; the title filter keeps the technical ones.
+  - name: IndGovtJobs
+    board: indgovtjobs
+    kind: jobs
+    list_urls: ['https://www.indgovtjobs.in/']
+    link_pattern: '^/20(2[6-9]|[3-9]\d)/\d\d/[^/]+\.html$'   # this year's posts, not its evergreen hub pages
+    title_from_page: true
+    max_details: 30
   # Freshteam career sites (its JSON feed is disallowed by robots.txt; the /jobs pages are allowed)
   - {name: Ninjacart, board: ninjacart, list_urls: ['https://ninjacart.freshteam.com/jobs'], link_pattern: '^/jobs/[^/]+/[^/]+',
      title_from_url: '^/jobs/[^/]+/(.+)$', company_from_page: false, max_details: 25}

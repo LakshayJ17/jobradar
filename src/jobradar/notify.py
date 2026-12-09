@@ -19,12 +19,35 @@ from .store import Store
 from .util import clean_line, clip, safe_url, today
 
 
-def pick(store: Store, cfg: dict) -> list[dict]:
-    """Unsent, visible matches at or above the score threshold - best first."""
+def is_stretch(rec: dict, cfg: dict) -> bool:
+    """Listed pay starts above notify.stretch_lpa: shown apart, as high-paying stretch picks (0 = off)."""
+    floor, pay = float(cfg.get("stretch_lpa") or 0), rec.get("salary")
+    return bool(floor and pay and pay[0] > floor)
+
+
+def _candidates(store: Store, cfg: dict) -> list[dict]:
     min_score = int(cfg.get("min_score", 55))
-    items = [r for r in store.all() if store.visible(r) and not r.get("notified") and store.score_of(r) >= min_score
-             and (r.get("ai") or {}).get("flag") != "steers-ai"]  # postings that try to game AI screening: report only
+    return [r for r in store.all() if store.visible(r) and not r.get("notified") and store.score_of(r) >= min_score
+            and (r.get("ai") or {}).get("flag") != "steers-ai"]  # postings that try to game AI screening: report only
+
+
+def pick(store: Store, cfg: dict) -> list[dict]:
+    """Unsent, visible matches at or above the score threshold - the best ones, stretch picks left out."""
+    items = [r for r in _candidates(store, cfg) if not is_stretch(r, cfg)]
     return store.ranked(items)[: int(cfg.get("top_n", 15))]
+
+
+def pick_stretch(store: Store, cfg: dict) -> list[dict]:
+    """The best unsent high-paying matches (notify.stretch_lpa), at most notify.stretch_n."""
+    if not cfg.get("stretch_lpa"):
+        return []
+    items = [r for r in _candidates(store, cfg) if is_stretch(r, cfg)]
+    return store.ranked(items)[: int(cfg.get("stretch_n", 3))]
+
+
+def newest_first(items: list[dict]) -> list[dict]:
+    """Newest posting first; jobs whose board gives no date go by when jobradar first saw them."""
+    return sorted(items, key=lambda r: r.get("posted_at") or r.get("first_seen") or "", reverse=True)
 
 
 def _line(rec: dict, store: Store) -> tuple[str, str]:
@@ -43,11 +66,18 @@ def _line(rec: dict, store: Store) -> tuple[str, str]:
     return plain, rich
 
 
-def build_digest(items: list[dict], store: Store, total_new: int) -> tuple[str, str, str]:
+def build_digest(items: list[dict], store: Store, total_new: int,
+                 stretch: list[dict] | None = None) -> tuple[str, str, str]:
+    """Top matches newest first, then (if any) high-paying stretch picks, also newest first."""
     head = f"jobradar {today().isoformat()}: {len(items)} top matches ({total_new} new today)"
-    lines = [_line(r, store) for r in items]
+    lines = [_line(r, store) for r in newest_first(items)]
     plain = head + "\n\n" + "\n\n".join(p for p, _ in lines)
     rich = f"<b>{html.escape(head)}</b>\n\n" + "\n\n".join(r for _, r in lines)
+    if stretch:
+        title = f"High-paying stretch picks ({len(stretch)}): pay well above the rest, a tougher bar to clear"
+        extra = [_line(r, store) for r in newest_first(stretch)]
+        plain += f"\n\n{title}\n\n" + "\n\n".join(p for p, _ in extra)
+        rich += f"\n\n<b>{html.escape(title)}</b>\n\n" + "\n\n".join(r for _, r in extra)
     footer = "\n\nMark progress: jobradar mark <id> applied  |  Draft materials: jobradar draft <id>"
     return head, plain + footer, rich + html.escape(footer)
 
@@ -167,10 +197,11 @@ def github_summary(markdown: str) -> None:
 def deliver(store: Store, cfg: dict, total_new: int, spreadsheet: Path | None = None) -> dict:
     """Send today's top matches. With notify.attach_spreadsheet (default on), the email carries jobs.xlsx and
     Telegram gets it as a file."""
-    items = pick(store, cfg)
+    main, stretch = pick(store, cfg), pick_stretch(store, cfg)
+    items = main + stretch
     if not items:
         return {"items": 0}
-    subject, plain, rich = build_digest(items, store, total_new)
+    subject, plain, rich = build_digest(main, store, total_new, stretch)
     attach = [spreadsheet] if spreadsheet and spreadsheet.exists() and cfg.get("attach_spreadsheet", True) else []
     result = {"items": len(items)}
     if cfg.get("telegram", True):

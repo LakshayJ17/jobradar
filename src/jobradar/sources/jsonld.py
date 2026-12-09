@@ -8,6 +8,7 @@ Config (config/sources.yaml -> scrape:):
     list_urls: [https://internshala.com/fresher-jobs/software-development-jobs/]
     link_pattern: '^/job/detail/'          # regex on the link path
     title_from_url: '/job/detail/(?:fresher-)?(.+?)-job'   # optional: title hint for pre-filtering
+    title_from_page: true                  # optional: link text isn't a job title; filter titles on the job page only
     max_details: 40                        # new job pages fetched per run (politeness)
 
 robots.txt and the no-fetch list are enforced on every request (see http.py).
@@ -198,6 +199,7 @@ async def fetch(http, target) -> list[Job]:
                 needs_detail=True, detail={"url": url, "cap": int(o.get("max_details", 40)),
                                            "company_from_page": bool(o.get("company_from_page", True)),
                                            "salary_label": o.get("salary_label"),
+                                           "title_from_page": bool(o.get("title_from_page")),
                                            "page_fallback": o.get("page_fallback")},
             )
     return list(jobs.values())
